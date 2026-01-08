@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Scroll Frame Animation</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: black;
+      color: white;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .page {
+      background: black;
+    }
+
+    .sticky {
+      position: sticky;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .title {
+      position: absolute;
+      top: 48px;
+      left: 48px;
+      max-width: 560px;
+      will-change: opacity, transform;
+    }
+
+    .eyebrow {
+      font-size: 14px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      opacity: 0.75;
+      margin-bottom: 12px;
+    }
+
+    .headline {
+      font-size: 56px;
+      line-height: 1.02;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+
+    .subhead {
+      font-size: 18px;
+      line-height: 1.5;
+      opacity: 0.82;
+    }
+
+    .hint {
+      position: absolute;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      font-size: 14px;
+      letter-spacing: 0.5px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.15);
+      backdrop-filter: blur(10px);
+      will-change: opacity;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="page" id="page">
+    <div class="sticky">
+      <canvas id="canvas"></canvas>
+
+      <div class="overlay">
+        <div class="title" id="title">
+          <div class="eyebrow" id="eyebrow"></div>
+          <div class="headline" id="headline"></div>
+          <div class="subhead" id="subhead"></div>
+        </div>
+
+        <div class="hint" id="hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /***********************
+     * ✅ CONFIG (edit this)
+     ***********************/
+    const CONFIG = {
+      // Frames
+      frameCount: 40,
+      path: "frames/",                 // folder relative to index.html
+      prefix: "ezgif-frame-",          // filename prefix
+      startIndex: 1,                   // first frame number
+      pad: 3,                          // 001,002,... (3 digits)
+      ext: "png",                      // png or jpg
+
+      // Layout / scroll distance
+      scrollHeightVh: 450,             // total page height in vh
+
+      // Text
+      eyebrowText: "Zenith X",
+      headlineText: "See what’s inside.",
+      subheadText: "Scroll to reveal an exploded view — frame by frame.",
+      hintText: "Scroll to explode ↓",
+
+      // Text animation behavior
+      titleFadeMultiplier: 1.2,        // how fast title fades (higher = faster)
+      titleMovePx: 24,                 // how much title moves upward
+      hintFadeUntil: 0.12,             // hint fully fades by 12% scroll
+
+      // Rendering
+      dprCap: 2,                       // cap devicePixelRatio for performance
+      fit: "cover"                     // "cover" or "contain"
+    };
+
+    /***********************
+     * Implementation
+     ***********************/
+    const page = document.getElementById("page");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const title = document.getElementById("title");
+    const eyebrow = document.getElementById("eyebrow");
+    const headline = document.getElementById("headline");
+    const subhead = document.getElementById("subhead");
+    const hint = document.getElementById("hint");
+
+    // Apply config to DOM
+    page.style.height = `${CONFIG.scrollHeightVh}vh`;
+    eyebrow.textContent = CONFIG.eyebrowText;
+    headline.textContent = CONFIG.headlineText;
+    subhead.textContent = CONFIG.subheadText;
+    hint.textContent = CONFIG.hintText;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    const images = [];
+
+    function padNum(n, width) {
+      const s = String(n);
+      return s.length >= width ? s : "0".repeat(width - s.length) + s;
+    }
+
+    function buildFrameUrl(i) {
+      const num = CONFIG.startIndex + i;
+      const index = padNum(num, CONFIG.pad);
+      return `${CONFIG.path}${CONFIG.prefix}${index}.${CONFIG.ext}`;
+    }
+
+    function loadImages() {
+      images.length = 0;
+      for (let i = 0; i < CONFIG.frameCount; i++) {
+        const img = new Image();
+        img.src = buildFrameUrl(i);
+        images.push(img);
+      }
+    }
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.dprCap);
+      const rect = canvas.getBoundingClientRect();
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(dpr, dpr);
+    }
+
+    function clamp(n, min, max) {
+      return Math.min(Math.max(n, min), max);
+    }
+
+    function getScrollProgress() {
+      const maxScroll = document.body.scrollHeight - window.innerHeight;
+      if (maxScroll <= 0) return 0;
+      return clamp(window.scrollY / maxScroll, 0, 1);
+    }
+
+    function drawFrame(frameIndex) {
+      const img = images[frameIndex];
+      if (!img || !img.complete || img.naturalWidth === 0) return;
+
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const sx = w / img.naturalWidth;
+      const sy = h / img.naturalHeight;
+
+      const scale =
+        CONFIG.fit === "contain"
+          ? Math.min(sx, sy)
+          : Math.max(sx, sy); // cover default
+
+      const dw = img.naturalWidth * scale;
+      const dh = img.naturalHeight * scale;
+      const dx = (w - dw) / 2;
+      const dy = (h - dh) / 2;
+
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
+    function updateOverlay(progress) {
+      const titleOpacity = 1 - Math.min(progress * CONFIG.titleFadeMultiplier, 1);
+      const titleY = Math.min(progress * CONFIG.titleMovePx, CONFIG.titleMovePx);
+
+      title.style.opacity = titleOpacity;
+      title.style.transform = `translateY(-${titleY}px)`;
+
+      const hintOpacity =
+        progress < CONFIG.hintFadeUntil ? 1 - progress / CONFIG.hintFadeUntil : 0;
+
+      hint.style.opacity = hintOpacity;
+    }
+
+    function render() {
+      const progress = getScrollProgress();
+      const frame = Math.floor(progress * (CONFIG.frameCount - 1));
+
+      drawFrame(frame);
+      updateOverlay(progress);
+    }
+
+    // Init
+    loadImages();
+    resizeCanvas();
+
+    images[0].onload = render;
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      render();
+    });
+
+    window.addEventListener("scroll", render, { passive: true });
+  </script>
+</body>
+</html>
